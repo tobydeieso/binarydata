@@ -26,19 +26,14 @@
  */
 
 /**
- * An Object representing a single word value (e.g. 4 bits) in 3 different formats.
- * @typedef {Object} word
- * @property {binaryString} binary - A string that represents a binary value, consisting of 1's and 0's.
- * @property {hexString} hex - A string that represents a hexadecimal value, consisting of the characters 0-9 and A-F.
- * @property {decimal} decimal - A decimal number value.
- * @example
- * { binary: '0101', hex: '5', decimal: 5 }
- * 
+ * An integer number value. Decimal input can be any safe integer (from -(2^53 - 1) to 2^53 - 1);
+ * negative values are stored in two's complement. Use a BigInt for anything larger.
+ * @typedef {number} decimal
  */
 
 /**
- * A integer number value, anywhere from 0 to 4,294,967,295.
- * @typedef {number} decimal
+ * Any of the accepted input types.
+ * @typedef {decimal|bigint|hexString|binaryString|binaryArray} binaryInput
  */
 
 
@@ -48,57 +43,15 @@
  */
 
 /**
- * A custom binary data type, where the binary data ({@link binaryArray}) is stored as an array of 
- * integer numbers (0's and 1's) with a bit length rounded up to the nearest 4 bit (word).
- * The class has methods to return the binary value in other formats, including 
- * a {@link binaryString}, {@link hexString} or {@link decimal} number value.
+ * A custom binary data type. The value is stored as a single unsigned integer plus a bit
+ * precision (the bit length, always a multiple of 4). Values of up to 32 bits are held in a plain
+ * Number; wider values are held in a BigInt, so there is no upper limit on the precision.
+ *
+ * All operations work at the precision of the instance. Negative numbers are stored in two's
+ * complement at that precision. Invalid input throws a `TypeError` (wrong type) or a `RangeError`
+ * (right type, invalid value); the instance is left unchanged when that happens.
  */
 class BinaryData {
-
-  /**
-   * A quick access table for word objects (e.g. 4 bit binary values), from 0000 to 1111.
-   * @type {word[]}
-   * @static
-   */
-  static #wordTable = [
-    { binary: '0000', hex: '0', decimal: 0 },
-    { binary: '0001', hex: '1', decimal: 1 },
-    { binary: '0010', hex: '2', decimal: 2 },
-    { binary: '0011', hex: '3', decimal: 3 },
-    { binary: '0100', hex: '4', decimal: 4 },
-    { binary: '0101', hex: '5', decimal: 5 },
-    { binary: '0110', hex: '6', decimal: 6 },
-    { binary: '0111', hex: '7', decimal: 7 },
-    { binary: '1000', hex: '8', decimal: 8 },
-    { binary: '1001', hex: '9', decimal: 9 },
-    { binary: '1010', hex: 'A', decimal: 10 },
-    { binary: '1011', hex: 'B', decimal: 11 },
-    { binary: '1100', hex: 'C', decimal: 12 },
-    { binary: '1101', hex: 'D', decimal: 13 },
-    { binary: '1110', hex: 'E', decimal: 14 },
-    { binary: '1111', hex: 'F', decimal: 15 }
-  ];
-
-  /**
-   * An array of bit values for each position upto 32 bit.
-   * @type {number[]}
-   * @static
-   */
-  static #bitTable = [ 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728, 268435456, 536870912, 1073741824, 2147483648, 4294967296 ];
-
-  /**
-   * A string of characters that can be contained within a valid binary string.
-   * @type {string}
-   * @static
-   */
-  static #validBinaryChars = '01';
-
-  /**
-   * A string of characters that can be contained within a valid hexadecimal string.
-   * @type {string}
-   * @static
-   */
-  static #validHexChars = '0123456789ABCDEF';
 
   /**
    * A prefix that signifies a text string contains a hexadecimal value.
@@ -108,40 +61,70 @@ class BinaryData {
   static #hexPrefix = '0x';
 
   /**
-   * The minimum bit resolution for all internal binary objects.
+   * The widest value held in a Number; anything wider is held in a BigInt.
    * @type {number}
+   * @static
    */
-  static #maxPrecision = 32;
+  static #numberBits = 32;
 
   /**
-   * A copy of the raw data passed into the constructor.
-   * @type {decimal|hexString|binaryString|binaryArray}
+   * Valid binary and hexadecimal digit patterns (prefix removed).
+   * @static
+   */
+  static #binaryPattern = /^[01]*$/;
+  static #hexPattern = /^[0-9A-Fa-f]*$/;
+
+  /**
+   * Scratch output of the internal parser (avoids allocating a result object per call).
+   * @static
+   */
+  static #parsedValue = 0;
+  static #parsedPrecision = 0;
+  static #parsedNegative = false;
+  static #parsedType = '';
+
+  /**
+   * Bit masks (as Int32) and powers of two for precisions 0-32. Table lookups are much faster
+   * than computing `2 ** precision` at run time.
+   * @static
+   */
+  static #masks = Array.from({ length: 33 }, (_, i) => (2 ** i - 1) | 0);
+  static #powers = Array.from({ length: 33 }, (_, i) => 2 ** i);
+
+  /**
+   * Lookup tables for building strings from values up to 32 bits: one nibble (4 bits) and one byte
+   * (8 bits) at a time. Much faster than `Number.prototype.toString(2|16)` plus `padStart`.
+   * @static
+   */
+  static #hexDigits = '0123456789ABCDEF';
+  static #nibbleBinary = Array.from({ length: 16 }, (_, i) => i.toString(2).padStart(4, '0'));
+  static #byteBinary = Array.from({ length: 256 }, (_, i) => i.toString(2).padStart(8, '0'));
+  static #byteHex = Array.from({ length: 256 }, (_, i) => i.toString(16).toUpperCase().padStart(2, '0'));
+
+  /**
+   * A copy of the raw data passed into the constructor or the last `set` call.
+   * @type {binaryInput}
    */
   #_raw;
 
   /**
-   * The detected type of data that was passed into the constructor, represented as a string.
-   * It can be one of the following 5 values:
-   * * 'decimal' : {@link decimal}
-   * * 'hexString' : {@link hexString}
-   * * 'binaryString' : {@link binaryString}
-   * * 'binaryArray' : {@link binaryArray}
-   * * 'error' : The data type could not be detected OR the conversion failed.
+   * The detected type of the data passed into the constructor or the last `set` call:
+   * 'decimal', 'bigint', 'hexString', 'binaryString' or 'binaryArray'.
    * @type {string}
    */
   #_type;
 
   /**
-   * The binary value that all internal methods will be run from.
-   * @type {binaryArray}
+   * The stored value as an unsigned integer: a Number when `#_precision <= 32`, otherwise a BigInt.
+   * @type {number|bigint}
    */
-  #_value;
+  #_value = 0;
 
   /**
-   * The minimum bit resolution for all internal binary objects.
+   * The bit length of the stored value (always a multiple of 4).
    * @type {number}
    */
-  #resolution = 4;
+  #_precision = 0;
 
 
   //////////////////
@@ -150,8 +133,9 @@ class BinaryData {
 
   /**
    * Creates a new BinaryData object
-   * @param {decimal|hexString|binaryString|binaryArray} data
-   * @param {number} precision
+   * @param {binaryInput} data
+   * @param {number} [precision] - minimum bit length, rounded up to a multiple of 4.
+   * @throws {TypeError|RangeError} If the data or precision is invalid.
    */
   constructor(data, precision) {
     this.set(data, precision);
@@ -159,91 +143,46 @@ class BinaryData {
 
 
   /**
-   * TBA
-   * @param {decimal|hexString|binaryString|binaryArray} data
+   * Replaces the stored value.
+   *
+   * The precision is the bit length of the input rounded up to the nearest 4 bits. Leading zeros in
+   * strings and arrays are kept. A negative number or BigInt gets the smallest precision that holds
+   * it in two's complement (e.g. `-1` is `'1111'`, `-9` is `'11110111'`).
+   *
+   * The optional `precision` argument widens the value to at least that many bits (rounded up to a
+   * multiple of 4): negative numbers are sign-extended, everything else is padded with zeros. It
+   * never truncates.
+   * @param {binaryInput} data
    * @param {number} [precision]
-   * @returns {boolean}
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If the data or precision is invalid. The instance is unchanged.
    */
   set(data, precision) {
-    this.#_raw = Array.isArray(data) ? data.slice() : data;
-    this.#_value = [];
+    BinaryData.#parse(data);
+    let value = BinaryData.#parsedValue;
+    let bits = BinaryData.#parsedPrecision;
 
-    if (typeof data === 'number') {
-
-      // Convert a decimal number
-      this.#_type = 'decimal';
-      this.#_value = this.#decimalToBinary(data);
-
-      if (!this.#_value) {
-        // Error
-        console.error(`Invalid decimal number (input: ${this.#_raw})`);
-        this.#_type = 'error';
-        return false;
+    if (precision !== undefined) {
+      if (typeof precision !== 'number') {
+        throw new TypeError(`precision must be a number (got ${typeof precision})`);
       }
-
-    } else if (typeof data === 'string') {
-      // Trim the string so that it doesn't effect the transform
-      data = data.trim();
-
-      if (data.startsWith(BinaryData.#hexPrefix)) {
-
-        // Convert a hexadecimal string, beginging with '0x'
-        this.#_type = 'hexString';
-        this.#_value = this.#hexStringToBinary(data);
-
-        if (!this.#_value) {
-          // Error
-          console.error(`Invalid hexadecimal string (input: ${this.#_raw})`);
-          this.#_type = 'error';
-          return false;
-        }
-
-      } else {
-
-        // Convert a string of 1's and 0's
-        this.#_type = 'binaryString';
-        this.#_value = this.#binaryStringToBinary(data);
-
-        if (!this.#_value) {
-          // Error
-          console.error(`Invalid binary string (input: ${this.#_raw})`);
-          this.#_type = 'error';
-          return false;
-        }
-
+      if (!Number.isInteger(precision) || precision < 0) {
+        throw new RangeError(`precision must be a non-negative integer (got ${precision})`);
       }
-    } else if (Array.isArray(data)) {
-
-      // Convert an array of 0's and 1's
-      this.#_type = 'binaryArray';
-      this.#_value = this.#binaryArrayToBinary(data);
-
-      if (!this.#_value) {
-        // Error
-        console.error(`Invalid binary array (input: ${this.#_raw})`);
-        this.#_type = 'error';
-        return false;
+      precision = Math.ceil(precision / 4) * 4;
+      if (precision > bits) {
+        value = BinaryData.#parsedNegative
+          ? BinaryData.#truncate(data, precision)       // sign-extend
+          : BinaryData.#truncate(value, precision);     // zero-extend (and switch to BigInt if needed)
+        bits = precision;
       }
-
-    } else {
-
-      // Error
-      console.error(`Invalid data type, must be a 'number', 'string' or 'array' (type: ${typeof data})`);
-      this.#_type = 'error';
-      return false;
-
     }
 
-    // Increase the precision of the provided binary data value, unless the value already required a higher
-    // precision to be stored (up to the max precision).
-    if (precision && (typeof precision === 'number')) {
-      precision = Math.max(0, Math.min(BinaryData.#maxPrecision, Math.ceil(precision / this.#resolution) * this.#resolution));
-      if (precision > this.getPrecision()) {
-        this.leftAdd(Array(precision - this.getPrecision()).fill(0));
-      }
-    } 
-
-    return true;
+    this.#_raw = Array.isArray(data) ? data.slice() : data;
+    this.#_type = BinaryData.#parsedType;
+    this.#_value = value;
+    this.#_precision = bits;
+    return this;
   }
 
 
@@ -252,26 +191,13 @@ class BinaryData {
    * @returns {number}
    */
   getPrecision() {
-    if (this.#_type !== 'error') {
-      return this.#_value.length;
-    }
-    return 0;
-  }
-
-
-  /**
-   * Returns the bit length of the value stored
-   * @deprecated Since version 1.1.0
-   * @returns {number}
-   */
-  getLength() {
-    this.getPrecision();
+    return this.#_precision;
   }
 
 
   /**
    * Returns the raw data that was passed in when the instance was created OR when the `set` method was called.
-   * @returns {decimal|hexString|binaryString|binaryArray}
+   * @returns {binaryInput}
    */
   getRaw() {
     return this.#_raw;
@@ -279,13 +205,8 @@ class BinaryData {
 
 
   /**
-   * Returns the internal detection routine used when converting input data, represented as a string.
-   * It can be one of the following 5 values:
-   * * 'decimal' : {@link decimal}
-   * * 'hexString' : {@link hexString}
-   * * 'binaryString' : {@link binaryString}
-   * * 'binaryArray' : {@link binaryArray}
-   * * 'error' : The data type could not be detected OR the conversion failed.
+   * Returns the type detected for the data passed in when the instance was created OR when the
+   * `set` method was called: 'decimal', 'bigint', 'hexString', 'binaryString' or 'binaryArray'.
    * @returns {string}
    */
   getConversionType() {
@@ -294,37 +215,54 @@ class BinaryData {
 
 
   /**
-   * Returns the binaryString reprsentation of the data stored within the BinaryData instance.
-   * @returns {binaryString|undefined}
+   * Returns the binaryString representation of the data stored within the BinaryData instance.
+   * Called automatically by `String(data)` and template strings.
+   * @returns {binaryString}
+   */
+  toString() {
+    return this.getString();
+  }
+
+
+  /**
+   * Returns the binaryString representation of the data stored within the BinaryData instance,
+   * padded with leading zeros to the full precision.
+   * @returns {binaryString}
    */
   getString() {
-    if (this.#_type !== 'error') {
-      return this.#_value.join('');
-    }
-    return undefined;
-  }
+    const precision = this.#_precision;
+    const value = this.#_value;
+    if (typeof value !== 'number') { return value.toString(2).padStart(precision, '0'); }
 
-  /**
-   * Returns the binaryString reprsentation of the data stored within the BinaryData instance.
-   * @returns {binaryString|undefined}
-   */
-  get() {
-    if (this.#_type !== 'error') {
-      return this.#_value.join('');
+    // Odd nibble (precision not a multiple of 8) first, then whole bytes.
+    const bytes = BinaryData.#byteBinary;
+    let str = (precision & 4) ? BinaryData.#nibbleBinary[(value >>> (precision - 4)) & 15] : '';
+    for (let shift = (precision & ~7) - 8; shift >= 0; shift -= 8) {
+      str += bytes[(value >>> shift) & 255];
     }
-    return undefined;
+    return str;
   }
 
 
   /**
-   * Returns a duplicated version of the internal binaryArray.
-   * @returns {binaryArray|undefined}
+   * Returns the value as a new binaryArray (most significant bit first).
+   * @returns {binaryArray}
    */
   getArray() {
-    if (this.#_type !== 'error') {
-      return this.#_value.slice();
+    const precision = this.#_precision;
+    const bits = new Array(precision);
+    if (typeof this.#_value === 'number') {
+      const value = this.#_value;
+      for (let i = 0; i < precision; i++) {
+        bits[i] = (value >>> (precision - 1 - i)) & 1;
+      }
+    } else {
+      const str = this.getString();
+      for (let i = 0; i < precision; i++) {
+        bits[i] = str.charCodeAt(i) - 48;
+      }
     }
-    return undefined;
+    return bits;
   }
 
 
@@ -332,49 +270,66 @@ class BinaryData {
    * Returns the hexString reprsentation of the data stored within the BinaryData instance.
    * This can be with or without the hexadecimal string prefix of `0x`.
    * @param {boolean} [removePrefix=false]
-   * @returns {hexString|undefined}
+   * @returns {hexString}
    */
   getHex(removePrefix) {
-    if (this.#_type !== 'error') {
-      let hex = removePrefix ? '' : BinaryData.#hexPrefix;
-      let binaryArray = this.getArray();
+    const prefix = removePrefix ? '' : BinaryData.#hexPrefix;
+    const precision = this.#_precision;
+    const value = this.#_value;
+    if (typeof value !== 'number') { return prefix + value.toString(16).toUpperCase().padStart(precision >> 2, '0'); }
 
-      while (binaryArray.length) {
-        hex += this.#getWordFromBinary(binaryArray.splice(0, 4).join('')).hex;
-      }
-
-      return hex;
+    const bytes = BinaryData.#byteHex;
+    let str = (precision & 4) ? prefix + BinaryData.#hexDigits[(value >>> (precision - 4)) & 15] : prefix;
+    for (let shift = (precision & ~7) - 8; shift >= 0; shift -= 8) {
+      str += bytes[(value >>> shift) & 255];
     }
-    return undefined;
+    return str;
   }
 
 
   /**
-   * Returns the decimal value of the data stored within the BinaryData instance.
-   * @returns {decimal|undefined}
+   * Returns the unsigned decimal value of the data stored within the BinaryData instance.
+   * Values above 2^53 are rounded to the nearest Number; use `getBigInt` for the exact value.
+   * @returns {decimal}
    */
   getDecimal() {
-    if (this.#_type !== 'error') {
-      return this.#getDecimalInternal(this.#_value);
-    }
-    return undefined;
+    const value = this.#_value;
+    return typeof value === 'number' ? value : Number(value);
   }
 
 
   /**
-   * Returns the decimal value of the data stored within the BinaryData instance, taking into account the sign.
-   * @returns {decimal|undefined}
+   * Returns the signed decimal value, reading the stored bits as a two's complement number at the
+   * instance precision (e.g. `'1111'` is -1, `'0111'` is 7). Use `getSignedBigInt` for values
+   * outside the safe integer range.
+   * @returns {decimal}
    */
   getSignedDecimal() {
-    if (this.#_type !== 'error') {
-      let nagative = (this.#_value[0] === 1);
-      if (nagative) {
-        this.#_value[0] = 0;
-        return this.#getDecimalInternal(this.#_value) * -1;
-      }
-      return this.#getDecimalInternal(this.#_value);
+    const precision = this.#_precision;
+    const value = this.#_value;
+    if (typeof value === 'number') {
+      if (precision === 0) { return 0; }
+      return value >= BinaryData.#powers[precision - 1] ? value - BinaryData.#powers[precision] : value;
     }
-    return undefined;
+    return Number(BigInt.asIntN(precision, value));
+  }
+
+
+  /**
+   * Returns the exact unsigned value as a BigInt.
+   * @returns {bigint}
+   */
+  getBigInt() {
+    return BigInt(this.#_value);
+  }
+
+
+  /**
+   * Returns the exact signed (two's complement) value as a BigInt.
+   * @returns {bigint}
+   */
+  getSignedBigInt() {
+    return BigInt.asIntN(this.#_precision, BigInt(this.#_value));
   }
   
 
@@ -382,68 +337,54 @@ class BinaryData {
   // Bitwise Operations //
   ////////////////////////
 
-  // TODO: Needs limits to fix operations to the bit depth in use (currently swaps to the
-  // system depth due to using the core ECMA Script Bitwise operators
-
   /**
-   * AND method returns a 1 in each bit position for which the corresponding bits (e.g. from the 
-   * input data) of both are 1s.
-   * @param {decimal|hexString|binaryString|binaryArray} data
-   * @returns {string|undefined}
+   * AND each bit with the matching bit of `data`, keeping the instance precision. `data` is
+   * truncated to the instance precision; negative numbers are taken in two's complement.
+   * @param {binaryInput} data
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If `data` is invalid.
    */
   and(data) {
-    if (this.#_type !== 'error') {
-      this.set(this.#convertToDecimal(data) & this.getDecimal());
-      return this.get();
-    }
-    return undefined;
+    return this.#bitwise(data, 0);
   }
 
 
   /**
-   * NOT method inverts the bits wihtin the internal binaryArray.
-   * @returns {string|undefined}
+   * NOT method inverts every bit within the instance precision.
+   * @returns {BinaryData} The instance, so calls can be chained.
    */
   not() {
-    if (this.#_type !== 'error') {
-      let bitValues = this.getArray();
-      bitValues.forEach((value, index) => {
-        bitValues[index] = value ? 0 : 1;
-      });
-      this.set(bitValues);
-      return this.get();
+    const precision = this.#_precision;
+    if (typeof this.#_value === 'number') {
+      this.#_value = (~this.#_value & BinaryData.#masks[precision]) >>> 0;
+    } else {
+      this.#_value = BigInt.asUintN(precision, ~this.#_value);
     }
-    return undefined;
+    return this;
   }
 
 
   /**
-   * OR method returns a 1 in each bit position for which the corresponding bits (e.g. from the 
-   * input data) of either or both are 1s.
-   * @param {decimal|hexString|binaryString|binaryArray} data
-   * @returns {string|undefined}
+   * OR each bit with the matching bit of `data`, keeping the instance precision. `data` is
+   * truncated to the instance precision; negative numbers are taken in two's complement.
+   * @param {binaryInput} data
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If `data` is invalid.
    */
   or(data) {
-    if (this.#_type !== 'error') {
-      this.set(this.#convertToDecimal(data) | this.getDecimal());
-      return this.get();
-    }
-    return undefined;
+    return this.#bitwise(data, 1);
   }
 
 
   /**
-   * XOR method returns a 1 in each bit position for which the corresponding bits (e.g. from the 
-   * input data) of either but not both are 1s.
-   * @param {decimal|hexString|binaryString|binaryArray} data
-   * @returns {string|undefined}
+   * XOR each bit with the matching bit of `data`, keeping the instance precision. `data` is
+   * truncated to the instance precision; negative numbers are taken in two's complement.
+   * @param {binaryInput} data
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If `data` is invalid.
    */
   xor(data) {
-    if (this.#_type !== 'error') {
-      this.set(this.#convertToDecimal(data) ^ this.getDecimal());
-      return this.get();
-    }
-    return undefined;
+    return this.#bitwise(data, 2);
   }
 
 
@@ -452,302 +393,332 @@ class BinaryData {
   //////////////////////////
 
   /**
-   * Manually replace the value of a single bit within the existing internal binaryArray at an 
-   * index from `0` to `getPrecision() - 1`.
+   * Set or clear a single bit, at an index from `0` (least significant bit) to `getPrecision() - 1`.
    * @param {number} index
    * @param {boolean} value 
-   * @returns {string|undefined}
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If the index or value is invalid.
    */
   setBit(index, value) {
-    if (typeof index === 'number') {
-      if (typeof value === 'boolean') {
-        if ((value >= 0) && (value < this.getPrecision())) {
-          this.#_value[this.getPrecision() - (index + 1)] = value ? 1 : 0;
-          return this.get();
-        }
-        console.error('Index out of range.');
-      } else {
-        console.error('Invalid value type, must be a boolean.');
-      }
-    } else {
-      console.error('Invalid index type, must be a number.');
+    if (typeof index !== 'number') {
+      throw new TypeError(`index must be a number (got ${typeof index})`);
     }
-    return undefined;
+    if (typeof value !== 'boolean') {
+      throw new TypeError(`value must be a boolean (got ${typeof value})`);
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= this.#_precision) {
+      throw new RangeError(`index must be an integer from 0 to ${this.#_precision - 1} (got ${index})`);
+    }
+
+    if (typeof this.#_value === 'number') {
+      const bit = 1 << index;
+      this.#_value = (value ? (this.#_value | bit) : (this.#_value & ~bit)) >>> 0;
+    } else {
+      const bit = 1n << BigInt(index);
+      this.#_value = value ? (this.#_value | bit) : (this.#_value & ~bit);
+    }
+    return this;
   }
 
 
   /**
-   * Add bit values to the left of the binary data.
-   * @param {decimal|hexString|binaryString|binaryArray} data 
-   * @returns {string|undefined}
+   * Add bits to the left (most significant end) of the value. `data` is converted exactly as
+   * `set` would convert it, at its own precision.
+   * @param {binaryInput} data 
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If `data` is invalid.
    */
   leftAdd(data) {
-    let tempData = new BinaryData(data);
-    if (tempData.getConversionType !== 'error') {
-      this.#_value.unshift(...tempData.getArray());
-      return this.get();
+    BinaryData.#parse(data);
+    const addValue = BinaryData.#parsedValue;
+    const precision = this.#_precision;
+    const newPrecision = precision + BinaryData.#parsedPrecision;
+
+    if (newPrecision <= BinaryData.#numberBits) {
+      this.#_value = addValue * BinaryData.#powers[precision] + this.#_value;
+    } else {
+      this.#_value = (BigInt(addValue) << BigInt(precision)) | BigInt(this.#_value);
     }
-    return undefined;
+    this.#_precision = newPrecision;
+    return this;
   }
 
 
   /**
-   * Add bit values to the right of the binary data.
-   * @param {decimal|hexString|binaryString|binaryArray} data 
-   * @returns {string|undefined}
+   * Add bits to the right (least significant end) of the value. `data` is converted exactly as
+   * `set` would convert it, at its own precision.
+   * @param {binaryInput} data 
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If `data` is invalid.
    */
   rightAdd(data) {
-    let tempData = new BinaryData(data);
-    if (tempData.getConversionType !== 'error') {
-      this.#_value.push(...tempData.getArray());
-      return this.get();
+    BinaryData.#parse(data);
+    const addValue = BinaryData.#parsedValue;
+    const addPrecision = BinaryData.#parsedPrecision;
+    const newPrecision = this.#_precision + addPrecision;
+
+    if (newPrecision <= BinaryData.#numberBits) {
+      this.#_value = this.#_value * BinaryData.#powers[addPrecision] + addValue;
+    } else {
+      this.#_value = (BigInt(this.#_value) << BigInt(addPrecision)) | BigInt(addValue);
     }
-    return undefined;
+    this.#_precision = newPrecision;
+    return this;
   }
 
 
   /**
-   * Shifts the internal binary data a specified number of bits to the left, within the precision
-   * of the BinaryData instance. Excess bits shifted off to the left are discarded. Zero bits 
-   * are shifted in from the right.
-   * @param {number} offset
-   * @returns {string|undefined}
+   * Shifts the value left by `offset` bits within the instance precision. Bits shifted out on the
+   * left are discarded; zeros are shifted in from the right.
+   * @param {number} offset - a non-negative integer (any size).
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If the offset is invalid.
    */
   leftShift(offset) {
-    if (typeof offset === 'number') {
-      offset = Math.max(0, Math.min(BinaryData.#maxPrecision, offset));
-      this.#_value.push(...Array(offset).fill(0));
-      this.#_value.splice(0, offset);
-      return this.get();
+    BinaryData.#checkOffset(offset);
+    const precision = this.#_precision;
+    if (offset >= precision) {
+      this.#_value = precision > BinaryData.#numberBits ? 0n : 0;
+    } else if (typeof this.#_value === 'number') {
+      this.#_value = ((this.#_value << offset) & BinaryData.#masks[precision]) >>> 0;
+    } else {
+      this.#_value = BigInt.asUintN(precision, this.#_value << BigInt(offset));
     }
-    console.error('Invalid shift balue, must be number.');
-    return undefined;
+    return this;
   }
 
 
   /**
-   * Shifts the internal binary data a specified number of bits to the right, within the precision
-   * of the BinaryData instance. Excess bits shifted off to the right are discarded. Zero bits 
-   * are shifted in from the left.
-   * @param {number} offset 
-   * @returns {string|undefined}
+   * Shifts the value right by `offset` bits within the instance precision. Bits shifted out on the
+   * right are discarded; zeros are shifted in from the left.
+   * @param {number} offset - a non-negative integer (any size).
+   * @returns {BinaryData} The instance, so calls can be chained.
+   * @throws {TypeError|RangeError} If the offset is invalid.
    */
   rightShift(offset) {
-    if (typeof offset === 'number') {
-      offset = Math.max(0, Math.min(BinaryData.#maxPrecision, offset));
-      this.#_value.unshift(...Array(offset).fill(0));
-      this.#_value.splice(-offset, offset);
-      return this.get();
+    BinaryData.#checkOffset(offset);
+    const precision = this.#_precision;
+    if (offset >= precision) {
+      this.#_value = precision > BinaryData.#numberBits ? 0n : 0;
+    } else if (typeof this.#_value === 'number') {
+      this.#_value = this.#_value >>> offset;
+    } else {
+      this.#_value = this.#_value >> BigInt(offset);
     }
-    console.error('Invalid shift balue, must be number.');
-    return undefined;
+    return this;
   }
 
 
-  /////////////////////////////////
-  // Internal binary conversions //
-  /////////////////////////////////
+  //////////////
+  // Internal //
+  //////////////
 
   /**
-   * TBA
+   * Shared body of `and`, `or` and `xor`.
    * @private
-   * @param {string} binary 
-   * @returns {word}
+   * @param {binaryInput} data
+   * @param {number} op - 0 = AND, 1 = OR, 2 = XOR
+   * @returns {BinaryData} The instance, so calls can be chained.
    */
-  #getWordFromBinary(binary) {
-    // TODO: Add support for partial words (e.g. less than 4 bits)
-    return BinaryData.#wordTable.find(cell => binary === cell.binary) || BinaryData.#wordTable[0];
-  }
-
-  /**
-   * TBA
-   * @private
-   * @param {string} hex 
-   * @returns {word}
-   */
-  #getWordFromHex(hex) {
-    return BinaryData.#wordTable.find(cell => hex === cell.hex) || BinaryData.#wordTable[0];
-  }
-
-  /**
-   * TBA
-   * @private
-   * @param {decimal} data 
-   * @returns {binaryArray}
-   */
-  #decimalToBinary(data) {
-    let realBits = 0;
-    let precisionBits = 0;
-    let bitValues = [];
-    let negative = data < 0;
-
-    data = Math.abs(data);
-
-    // Find largest bit value
-    for (let index = 0; index < BinaryData.#bitTable.length; index++) {
-      if ((data >= BinaryData.#bitTable[index]) && (data < BinaryData.#bitTable[index + 1])) {
-        realBits = index;
-        break;
-      }
-    }
-
-    // Convert TRUE bits to 1's and FALSE to 0's and append to bit array
-    while (realBits >= 0) {
-      let bitValue = BinaryData.#bitTable[realBits];
-      if (data >= bitValue) {
-        data -= bitValue;
-        bitValues.push(1);
-      } else {
-        bitValues.push(0);
-      }
-      realBits--;
-    }
-
-    // Pad the bit array to the required precision
-    precisionBits = Math.ceil(bitValues.length / this.#resolution) * this.#resolution;
-    while (bitValues.length < precisionBits) {
-      bitValues.unshift(0);
-    }
-
-    if (negative) { bitValues[0] = 1; }
-
-    return bitValues;
-  }
-
-  /**
-   * TBA
-   * @private
-   * @param {hexString} data 
-   * @returns {binaryArray}
-   */
-  #hexStringToBinary(data) {
-    let success = true;
-    let bitValues = [];
-
-    // Convert to uppercase to prevent issues going forward
-    data = data.toUpperCase();
-
-    // Check for valid hex values, find relevant word object, then create bit array from the binaryString split
-    data.substring(2, data.length).split('').forEach((str) => {
-      if (BinaryData.#validHexChars.includes(str)) {
-        this.#getWordFromHex(str).binary.split('').forEach((value) => {
-          bitValues.push(parseInt(value, 2));
-        });
-      } else {
-        success = false;
-      }
-    });
-
-    if (success) { return bitValues; }
-    return false;
-  }
-
-  /**
-   * TBA
-   * @private
-   * @param {binaryString} data 
-   * @returns {binaryArray}
-   */
-  #binaryStringToBinary(data) {
-    let success = true;
-    let realBits = 0;
-    let precisionBits = 0;
-    let bitValues = [];
-
-    realBits = data.length;
-
-    // Pad the string to the required precision, then create bit array from the split
-    precisionBits = Math.ceil(realBits / this.#resolution) * this.#resolution;
-    data.padStart(precisionBits, '0').split('').forEach((str) => {
-      if (BinaryData.#validBinaryChars.includes(str)) {
-        bitValues.push(parseInt(str, 2));
-      } else {
-        success = false;
-      }
-    });
-
-    if (success) { return bitValues; }
-    return false;
-  }
-
-  /**
-   * TBA
-   * @private
-   * @param {binaryArray} data 
-   * @returns {binaryArray}
-   */
-  #binaryArrayToBinary(data) {
-    let success = true;
-    let realBits = 0;
-    let precisionBits = 0;
-    let bitValues = [];
-
-    realBits = data.length;
-
-    // Pad the incomming array to the required precision
-    precisionBits = Math.ceil(realBits / this.#resolution) * this.#resolution;
-    while (data.length < precisionBits) {
-      data.unshift(0);
-    }
-
-    // Create bit array from data, checking f0r 1's and 0's
-    data.forEach((value) => {
-      if (value === 1 || value === 0) {
-        bitValues.push(value);
-      } else {
-        success = false;
-      }
-    });
-
-    if (success) { return bitValues; }
-    return false;
-  }
-
-  //////////////////////////////////
-  // Internal decimal conversions //
-  //////////////////////////////////
-
-  /**
-   * TBA
-   * @private
-   * @param {binaryArray} data 
-   * @returns {decimal}
-   */
-  #getDecimalInternal(data) {
-    let decimal = 0;
-
-    data.slice().reverse().forEach((value, bit) => {
-      if (value) { decimal += Math.pow(2, bit); }
-    });
-
-    return decimal;
-  }
-
-  /**
-   * TBA
-   * @private
-   * @param {decimal|binaryArray|binaryString} data 
-   * @returns {decimal}
-   */
-  #convertToDecimal(data) {
+  #bitwise(data, op) {
+    const precision = this.#_precision;
+    let other;
     if (typeof data === 'number') {
-
-      // Return the raw decimal number
-      return data;
-
-    } else if (typeof data === 'string') {
-
-      // Convert a string of 1's and 0's
-      return this.#getDecimalInternal(this.#binaryStringToBinary(data));
-
-    } else if (Array.isArray(data)) {
-
-      // Convert an array of 0's and 1's
-      return this.#getDecimalInternal(this.#binaryArrayToBinary(data));
-
+      if (!Number.isInteger(data)) {
+        throw new RangeError(`Invalid decimal number, must be an integer (input: ${data})`);
+      }
+      other = BinaryData.#truncate(data, precision);
+    } else if (typeof data === 'bigint') {
+      other = BinaryData.#truncate(data, precision);
+    } else {
+      BinaryData.#parse(data);
+      other = BinaryData.#truncate(BinaryData.#parsedValue, precision);
     }
 
-    return 0;
+    const value = this.#_value;
+    if (typeof value === 'number') {
+      this.#_value = (op === 0 ? (value & other) : op === 1 ? (value | other) : (value ^ other)) >>> 0;
+    } else {
+      this.#_value = op === 0 ? (value & other) : op === 1 ? (value | other) : (value ^ other);
+    }
+    return this;
+  }
+
+  /**
+   * Reduces an integer (Number or BigInt, may be negative) to its low `precision` bits, unsigned,
+   * returned as a Number when `precision <= 32` and a BigInt otherwise.
+   * @private
+   * @param {number|bigint} value
+   * @param {number} precision
+   * @returns {number|bigint}
+   */
+  static #truncate(value, precision) {
+    if (precision <= BinaryData.#numberBits) {
+      if (typeof value === 'bigint') { return Number(BigInt.asUintN(precision, value)); }
+      // ToInt32 keeps the low 32 bits of any integer Number (negatives included).
+      return (value & BinaryData.#masks[precision]) >>> 0;
+    }
+    return BigInt.asUintN(precision, BigInt(value));
+  }
+
+  /**
+   * @private
+   * @param {*} offset
+   */
+  static #checkOffset(offset) {
+    if (typeof offset !== 'number') {
+      throw new TypeError(`Shift offset must be a number (got ${typeof offset})`);
+    }
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new RangeError(`Shift offset must be a non-negative integer (got ${offset})`);
+    }
+  }
+
+  /**
+   * Number of bits needed for a non-negative integer (0 for 0).
+   * @private
+   * @param {number|bigint} value
+   * @returns {number}
+   */
+  static #bitLength(value) {
+    if (typeof value === 'bigint') { return value === 0n ? 0 : value.toString(2).length; }
+    if (value <= 0xFFFFFFFF) { return 32 - Math.clz32(value); }
+    return 64 - Math.clz32(Math.floor(value / 0x100000000));
+  }
+
+  /**
+   * Parses any supported input into `#parsedValue` / `#parsedPrecision` / `#parsedNegative`.
+   * @private
+   * @param {*} data
+   * @throws {TypeError|RangeError}
+   */
+  static #parse(data) {
+    BinaryData.#parsedNegative = false;
+    switch (typeof data) {
+      case 'number':
+        if (!Number.isSafeInteger(data)) {
+          throw new RangeError(`Invalid decimal number, must be a safe integer; use a BigInt for larger values (input: ${data})`);
+        }
+        BinaryData.#parsedType = 'decimal';
+        BinaryData.#parseInteger(data, data < 0);
+        return;
+      case 'bigint':
+        BinaryData.#parsedType = 'bigint';
+        BinaryData.#parseInteger(data, data < 0n);
+        return;
+      case 'string': {
+        const str = data.trim();
+        if (str.startsWith(BinaryData.#hexPrefix)) {
+          BinaryData.#parsedType = 'hexString';
+          if (!BinaryData.#parseHex(str.slice(2))) {
+            throw new RangeError(`Invalid hexadecimal string (input: ${data})`);
+          }
+        } else {
+          BinaryData.#parsedType = 'binaryString';
+          if (!BinaryData.#parseBinaryString(str)) {
+            throw new RangeError(`Invalid binary string (input: ${data})`);
+          }
+        }
+        return;
+      }
+      default:
+        if (Array.isArray(data)) {
+          BinaryData.#parsedType = 'binaryArray';
+          if (!BinaryData.#parseBinaryArray(data)) {
+            throw new RangeError(`Invalid binary array, elements must be the numbers 0 or 1 (input: ${data})`);
+          }
+          return;
+        }
+        throw new TypeError(`Invalid data type, must be a number, bigint, string or array (type: ${data === null ? 'null' : typeof data})`);
+    }
+  }
+
+  /**
+   * @private
+   * @param {number|bigint} data
+   * @param {boolean} negative
+   */
+  static #parseInteger(data, negative) {
+    // Positive: unsigned bit length. Negative: smallest two's complement width, i.e. the bit
+    // length of (-data - 1) plus a sign bit.
+    const bits = negative
+      ? BinaryData.#bitLength(typeof data === 'bigint' ? -data - 1n : -data - 1) + 1
+      : Math.max(1, BinaryData.#bitLength(data));
+    const precision = ((bits + 3) >> 2) << 2;
+    BinaryData.#parsedPrecision = precision;
+    BinaryData.#parsedNegative = negative;
+    BinaryData.#parsedValue = negative || typeof data === 'bigint' || precision > BinaryData.#numberBits
+      ? BinaryData.#truncate(data, precision)
+      : data + 0; // + 0 turns -0 into 0
+  }
+
+  /**
+   * @private
+   * @param {string} digits - hex digits without the '0x' prefix
+   * @returns {boolean}
+   */
+  static #parseHex(digits) {
+    if (!BinaryData.#hexPattern.test(digits)) { return false; }
+    const precision = digits.length * 4;
+    BinaryData.#parsedPrecision = precision;
+    if (precision === 0) {
+      BinaryData.#parsedValue = 0;
+    } else if (precision <= BinaryData.#numberBits) {
+      BinaryData.#parsedValue = parseInt(digits, 16);
+    } else {
+      BinaryData.#parsedValue = BigInt('0x' + digits);
+    }
+    return true;
+  }
+
+  /**
+   * @private
+   * @param {string} digits
+   * @returns {boolean}
+   */
+  static #parseBinaryString(digits) {
+    if (!BinaryData.#binaryPattern.test(digits)) { return false; }
+    const precision = ((digits.length + 3) >> 2) << 2;
+    BinaryData.#parsedPrecision = precision;
+    if (precision === 0) {
+      BinaryData.#parsedValue = 0;
+    } else if (precision <= BinaryData.#numberBits) {
+      BinaryData.#parsedValue = parseInt(digits, 2);
+    } else {
+      BinaryData.#parsedValue = BigInt('0b' + digits);
+    }
+    return true;
+  }
+
+  /**
+   * Does not modify the input array.
+   * @private
+   * @param {binaryArray} data
+   * @returns {boolean}
+   */
+  static #parseBinaryArray(data) {
+    const length = data.length;
+    const precision = ((length + 3) >> 2) << 2;
+
+    if (precision <= BinaryData.#numberBits) {
+      let value = 0;
+      for (let i = 0; i < length; i++) {
+        const bit = data[i];
+        if (bit !== 0 && bit !== 1) { return false; }
+        value = value * 2 + bit;
+      }
+      BinaryData.#parsedValue = value;
+    } else {
+      let digits = '';
+      for (let i = 0; i < length; i++) {
+        const bit = data[i];
+        if (bit !== 0 && bit !== 1) { return false; }
+        digits += bit === 1 ? '1' : '0';
+      }
+      BinaryData.#parsedValue = BigInt('0b' + digits);
+    }
+    BinaryData.#parsedPrecision = precision;
+    return true;
   }
 }
 
