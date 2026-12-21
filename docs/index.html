@@ -46,26 +46,48 @@
         <article><h1>BinaryData</h1>
 <p>A pseudo binary object type class, scripted as an ECMAScript Module, for use within Node based development.</p>
 <h2>Introduction</h2>
-<p>Internally the <strong>BinaryData</strong> class stores data as an array of integer numbers (0's and 1's), with an array (bit) length padded out to the nearest multiple of 4 (e.g. 1 word), and limited to a maximum of 32 (e.g. 32 bits).</p>
+<p>Internally the <strong>BinaryData</strong> class stores its value as a single unsigned integer plus a precision (bit length), padded out to the nearest multiple of 4 (e.g. 1 word). Values up to 32 bits are held in a plain number; wider values are held in a <code>BigInt</code>, so there is no upper limit on the bit length.</p>
 <p>When creating a new <strong>BinaryData</strong> instance, a range of different input data types can be used, including:</p>
 <ul>
 <li><strong>binaryArray</strong>: an array of 1's and 0's (as numbers), e.g. <code>[ 1, 0, 0, 1, 1, 0, 1 ]</code></li>
 <li><strong>binaryString</strong>: a binary string of 1's and 0's, e.g. <code>'1001101'</code></li>
 <li><strong>hexString</strong>: a hexadecimal string (containing uppercase A-F characters), prefixed with <code>'0x'</code>, e.g. <code>'0x4D'</code>, and</li>
-<li><strong>decimal</strong>: a decimal value, stored as a number, e.g. <code>77</code>
+<li><strong>decimal</strong>: an integer number, e.g. <code>77</code>
 <ul>
-<li><em>Due to the 32 bit limitations, values are limited to an integer from 0 to 4,294,967,295.</em></li>
+<li><em>Any safe integer is accepted (up to ±9,007,199,254,740,991). Negative values are stored in two's complement, e.g. <code>-1</code> becomes <code>'1111'</code>.</em></li>
 </ul>
 </li>
+<li><strong>bigint</strong>: a <code>BigInt</code> of any size, e.g. <code>77n</code></li>
 </ul>
 <blockquote>
 <p><strong>Note:</strong> In the above examples, all types were referencing the same decimal value of 77.</p>
 </blockquote>
 <p>Once you have a new <strong>BinaryData</strong> instance, you are then able to access the base methods to convert the internal binary data into different formats. Or if the binary data requires manipulation, you have access to basic bitwise operations.</p>
-<p>Unlike the default ECMAScript bitwise operators, the <strong>BinaryData</strong> operators will function at the bit depth of the instances value. For example, running the bitwise <code>not</code> operation on an initial input <strong>binaryString</strong> value of <code>'100010'</code> will return <code>'11011101'</code>. This is due to the fact that the initial input was only 6 bits, and therefore padded out nearest word, e.g. 8 bits.</p>
+<p>Unlike the default ECMAScript bitwise operators, the <strong>BinaryData</strong> operators will function at the bit depth of the instances value. For example, running the bitwise <code>not</code> operation on an initial input <strong>binaryString</strong> value of <code>'100010'</code> will return <code>'11011101'</code>. This is due to the fact that the initial input was only 6 bits, and therefore padded out nearest word, e.g. 8 bits. The <code>and</code>, <code>or</code> and <code>xor</code> operations keep that bit depth too: their argument is cut down to the instance's bit length, and the result never grows or shrinks.</p>
+<h2>Upgrading from v1</h2>
+<p>Version 2 has these breaking changes:</p>
+<ul>
+<li><strong>Errors are thrown.</strong> Invalid input throws a <code>TypeError</code> (wrong type) or <code>RangeError</code> (invalid value) instead of logging with <code>console.error</code>. The instance is left unchanged, and <code>getConversionType()</code> no longer returns <code>'error'</code>.</li>
+<li><strong>Two's complement.</strong> Negative numbers are stored in two's complement, and <code>getSignedDecimal()</code> reads the top bit as a two's complement sign (v1 used a sign bit plus magnitude). <code>-20862</code> is now <code>'1010111010000010'</code> (v1: <code>'1101000101111110'</code>).</li>
+<li><strong>Bitwise ops keep the bit depth.</strong> <code>and</code>, <code>or</code> and <code>xor</code> no longer change the precision, conversion type or raw value, and they accept hex strings and <code>BigInt</code>s.</li>
+<li><strong>No 32-bit limit.</strong> Decimal input can be any safe integer, <code>BigInt</code> input is accepted, the <code>precision</code> argument and shift offsets are no longer capped at 32, and <code>getBigInt()</code> / <code>getSignedBigInt()</code> return exact values.</li>
+<li><strong><code>get()</code> removed; use <code>getString()</code>.</strong> <code>toString()</code> is new, so <code>String(myBinary)</code> and template strings also give the binary string.</li>
+<li><strong>Methods that change the value return the instance</strong>, not the binary string, so calls can be chained. This covers <code>set</code> (v1 returned <code>true</code>/<code>false</code>), <code>and</code>, <code>or</code>, <code>xor</code>, <code>not</code>, <code>setBit</code>, <code>leftAdd</code>, <code>rightAdd</code>, <code>leftShift</code> and <code>rightShift</code>. Add <code>.getString()</code> where you used the returned string.</li>
+<li><strong><code>getLength()</code> removed.</strong> It was deprecated in 1.1.0; use <code>getPrecision()</code>.</li>
+<li><strong>Stricter arguments.</strong> <code>setBit</code> rejects out-of-range indexes, shift offsets must be non-negative integers, and the <code>precision</code> argument must be a non-negative integer.</li>
+</ul>
+<h3>Edge cases worth knowing</h3>
+<ul>
+<li><strong>Positive numbers have no sign bit.</strong> <code>new BinaryData(8)</code> is <code>'1000'</code>, so <code>getSignedDecimal()</code> gives <code>-8</code>. Pass a precision (e.g. <code>new BinaryData(8, 8)</code>) if you need room for a sign.</li>
+<li><strong>Wider bitwise arguments are cut down.</strong> <code>new BinaryData('0x0F').or('0xFFF0')</code> keeps 8 bits and gives <code>'11111111'</code>.</li>
+<li><strong>The <code>precision</code> argument never truncates.</strong> <code>new BinaryData('0xABCD', 8)</code> stays 16 bits; precisions are rounded up to a multiple of 4.</li>
+<li><strong><code>getDecimal()</code> rounds above 2^53</strong> (<code>Number.MAX_SAFE_INTEGER</code>). Use <code>getBigInt()</code> for the exact value.</li>
+<li><strong><code>leftAdd</code> / <code>rightAdd</code> with a negative number add its two's complement bits.</strong> <code>new BinaryData(1).leftAdd(-1)</code> gives <code>'11110001'</code>.</li>
+<li><strong>Shifting by the precision or more clears every bit</strong>, e.g. <code>new BinaryData('0xF').rightShift(100)</code> gives <code>'0000'</code>.</li>
+</ul>
 <h2>Prerequisites</h2>
 <ul>
-<li><a href="https://nodejs.org/">Node.js</a> (^12.x)</li>
+<li><a href="https://nodejs.org/">Node.js</a> 22 or later</li>
 </ul>
 <h2>Dependencies</h2>
 <h3>Production</h3>
@@ -74,7 +96,7 @@
 </ul>
 <h3>Development</h3>
 <ul>
-<li><a href="https://www.npmjs.com/package/eslint">ESLint</a></li>
+<li><a href="https://www.npmjs.com/package/eslint">ESLint</a> 10 (flat config in <code>eslint.config.js</code>, run with <code>npm run lint</code>)</li>
 <li><a href="https://www.npmjs.com/package/jsdoc">JSDoc</a></li>
 </ul>
 <h2>Installation</h2>
@@ -86,8 +108,8 @@
 <p>ECMAScript Module usage...</p>
 <pre class="prettyprint source lang-javascript"><code>import BinaryData from '@tobydeieso/binarydata';
 </code></pre>
-<p>CommonJS usage...</p>
-<pre class="prettyprint source lang-javascript"><code>const BinaryData = require('@tobydeieso/binarydata');
+<p>CommonJS usage (Node.js 22.12 or later, where <code>require</code> can load ES modules; the class is the module's <code>default</code> export)...</p>
+<pre class="prettyprint source lang-javascript"><code>const BinaryData = require('@tobydeieso/binarydata').default;
 </code></pre>
 <h3>Creating a new BinaryData instance</h3>
 <p>Using a binary array argument...</p>
@@ -102,15 +124,24 @@
 <p>Using a decimal number argument...</p>
 <pre class="prettyprint source lang-javascript"><code>let myBinary = new BinaryData(93);
 </code></pre>
+<p>Using a BigInt argument...</p>
+<pre class="prettyprint source lang-javascript"><code>let myBinary = new BinaryData(93n);
+</code></pre>
+<p>Padding to a minimum bit length (negative numbers are sign-extended)...</p>
+<pre class="prettyprint source lang-javascript"><code>new BinaryData(93, 16).getString();
+// '0000000001011101'
+new BinaryData(-2, 16).getHex();
+// '0xFFFE'
+</code></pre>
 <h3>Accessing BinaryData</h3>
 <p>Just like when creating a new instance using different input formats, it is possible to convert the internal binary array back into the following types:</p>
 <blockquote>
 <p><strong>Note:</strong> All operations were run on the initial binary value of <code>01011101</code></p>
 </blockquote>
 <p><strong>binaryString</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.get();
+<pre class="prettyprint source lang-javascript"><code>myBinary.getString();
 // '01011101'
-myBinary.getString();
+String(myBinary);   // or `${myBinary}`, via toString()
 // '01011101'
 </code></pre>
 <p><strong>binaryArray</strong></p>
@@ -129,61 +160,74 @@ myBinary.getString();
 <p><strong>decimal</strong></p>
 <pre class="prettyprint source lang-javascript"><code>myBinary.getDecimal();
 // 93
+myBinary.getSignedDecimal();
+// 93 (the top bit is 0)
+</code></pre>
+<p><strong>bigint</strong> (exact, for values wider than 53 bits)</p>
+<pre class="prettyprint source lang-javascript"><code>myBinary.getBigInt();
+// 93n
+myBinary.getSignedBigInt();
+// 93n
 </code></pre>
 <h3>Bitwise Operations</h3>
 <blockquote>
-<p><strong>Note:</strong> All operations were run on the initial binary value of <code>01011101</code></p>
+<p><strong>Note:</strong> All operations were run on the initial binary value of <code>01011101</code>. They change the instance and return it, so <code>getString()</code> (or any other getter) reads the result and calls can be chained.</p>
 </blockquote>
 <p><strong>and</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.and('10011');
+<pre class="prettyprint source lang-javascript"><code>myBinary.and('10011').getString();
 // '00010001'
 </code></pre>
 <p><strong>not</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.not();
+<pre class="prettyprint source lang-javascript"><code>myBinary.not().getString();
 // '10100010'
 </code></pre>
 <p><strong>or</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.or('10011');
+<pre class="prettyprint source lang-javascript"><code>myBinary.or('10011').getString();
 // '01011111'
 </code></pre>
 <p><strong>xor</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.xor('10011');
+<pre class="prettyprint source lang-javascript"><code>myBinary.xor('10011').getString();
 // '01001110'
 </code></pre>
 <h3>Binary Modifications</h3>
 <blockquote>
-<p><strong>Note:</strong> All modifications were run on the initial binary value of <code>0101000101111110</code></p>
+<p><strong>Note:</strong> All modifications were run on the initial binary value of <code>0101000101111110</code>. Like the bitwise operations, they return the instance.</p>
 </blockquote>
 <p><strong>setBit</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.setBit(7, true);
+<pre class="prettyprint source lang-javascript"><code>myBinary.setBit(7, true).getString();
 // '0101000111111110'
 </code></pre>
 <p><strong>leftAdd</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.leftAdd(1011);
+<pre class="prettyprint source lang-javascript"><code>myBinary.leftAdd('1011').getString();
 // '10110101000101111110'
 </code></pre>
 <p><strong>rightAdd</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.rightAdd(1011);
+<pre class="prettyprint source lang-javascript"><code>myBinary.rightAdd('1011').getString();
 // '01010001011111101011'
 </code></pre>
 <p><strong>leftShift</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.leftShift(2);
+<pre class="prettyprint source lang-javascript"><code>myBinary.leftShift(2).getString();
 // '0100010111111000'
 </code></pre>
 <p><strong>rightShift</strong></p>
-<pre class="prettyprint source lang-javascript"><code>myBinary.rightShift(5);
+<pre class="prettyprint source lang-javascript"><code>myBinary.rightShift(5).getString();
 // '0000001010001011'
 </code></pre>
 <h3>Other Methods</h3>
 <p><strong>set</strong></p>
 <p>To set a new binary value on the BinaryData instance, just call <code>set</code> and pass in any of the types supported by the constructor.</p>
 <pre class="prettyprint source lang-javascript"><code>myBinary.set('110010111010');
-// true
+// returns myBinary
+</code></pre>
+<p><strong>Chaining</strong></p>
+<p>Every method that changes the value (<code>set</code>, <code>and</code>, <code>or</code>, <code>xor</code>, <code>not</code>, <code>setBit</code>, <code>leftAdd</code>, <code>rightAdd</code>, <code>leftShift</code>, <code>rightShift</code>) returns the instance.</p>
+<pre class="prettyprint source lang-javascript"><code>new BinaryData(0).set(5).leftShift(2).getHex();
+// '0x4'
 </code></pre>
 <p><strong>getPrecision</strong></p>
 <p>To access the bit depth of the BinaryData instance, call <code>getPrecision</code>.</p>
 <pre class="prettyprint source lang-javascript"><code>let myBinary = new BinaryData('1011101');
-myBinary.getLength();
+myBinary.getPrecision();
 // 8
 </code></pre>
 <p><strong>getConversionType</strong></p>
@@ -198,35 +242,32 @@ myBinary.getConversionType();
 <li><code>'binaryString'</code></li>
 <li><code>'hexString'</code></li>
 <li><code>'decimal'</code></li>
-<li><code>'error'</code></li>
+<li><code>'bigint'</code></li>
 </ul>
-<h3>Detecting Conversion Errors</h3>
-<p>If you have just created a new <strong>BinaryData</strong> instance, then check to see if the value returned from <code>getConversionType</code> equals 'error'. If it does, that means something went wrong in the conversion process.</p>
-<pre class="prettyprint source lang-javascript"><code>let myBinary = new BinaryData({});
-if (myBinary.getConversionType() === 'error') {
-  // You have an error with your provided data and the conversion routines failed to create a binary array.
-};
-</code></pre>
-<p>If you are changing the value of a <strong>BinaryData</strong> instance, then the <code>set</code> method will return <code>true</code> if it was successful or <code>false</code> if it wasn't.</p>
-<pre class="prettyprint source lang-javascript"><code>if (!myBinary.set('13110')) {
-  // You have an error with your provided data and the conversion routines failed to create a binary array.
-};
+<h3>Handling Errors</h3>
+<p>Invalid input throws. A <code>TypeError</code> means the argument has the wrong type; a <code>RangeError</code> means it has the right type but an invalid value (e.g. a non-binary character, a fraction or an out-of-range bit index). When a method throws, the instance keeps its previous value.</p>
+<pre class="prettyprint source lang-javascript"><code>try {
+  myBinary.set('13110');
+} catch (error) {
+  // RangeError: Invalid binary string (input: 13110)
+}
 </code></pre>
 <h2>Documentation</h2>
 <p>The detailed JSDoc formatted documentation can be created for this project, by;</p>
 <ol>
-<li>cloning the repository to your local system <code>git clone https://github.com/tobydeieso/astro-binarydata.git</code>, then</li>
+<li>cloning the repository to your local system <code>git clone https://github.com/tobydeieso/binarydata.git</code>, then</li>
 <li>installing the required packages using <code>npm install</code> within the projects folder, and finally</li>
 <li>running the command <code>npm run docs</code></li>
 </ol>
 <p>The documentation will now be accessible from with the <code>./docs</code> folder, and all you need to do is open the <code>index.html</code> file within your chosen browser.</p>
 <h2>Testing and Validation</h2>
-<p>A lightweight testing script has been included for local validation. Similar to the documentation all you need to do is run the command <code>npm test</code> (once the repository is on your local system).</p>
+<p>The tests use Node's built-in test runner (<code>node:test</code>), so there is nothing extra to install. Run <code>npm test</code> once the repository is on your local system.</p>
+<p>A benchmark script is also included: run <code>node bench/bench.js</code> (or <code>node bench/bench.js --json</code>).</p>
 <h2>TODO</h2>
 <ul>
-<li>Complete JSDoc code comments.</li>
-<li>Convert internal methods to static.</li>
-<li>Look for possible optimisations.</li>
+<li><s>Complete JSDoc code comments.</s></li>
+<li><s>Convert internal methods to static.</s></li>
+<li><s>Look for possible optimisations.</s> (v2 integer storage)</li>
 <li><s>Add extra ignore items for the npm package.</s></li>
 </ul>
 <h2>Credits</h2>
@@ -247,7 +288,7 @@ if (myBinary.getConversionType() === 'error') {
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.0</a> on Sat Feb 11 2023 23:46:34 GMT+1030 (Australian Central Daylight Time)
+    Documentation generated by <a href="https://github.com/jsdoc/jsdoc">JSDoc 4.0.5</a> on Mon Dec 21 2026 06:50:06 GMT+0000 (Coordinated Universal Time)
 </footer>
 
 <script> prettyPrint(); </script>

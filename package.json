@@ -1,8 +1,12 @@
 {
   "name": "@tobydeieso/binarydata",
-  "version": "1.1.1",
+  "version": "2.0.0",
   "description": "A simple binary data management type.",
-  "keywords": ["binary", "hexadecimal", "decimal"],
+  "keywords": [
+    "binary",
+    "hexadecimal",
+    "decimal"
+  ],
   "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
@@ -10,8 +14,12 @@
   },
   "type": "module",
   "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
   "scripts": {
-    "test": "node test.js",
+    "test": "node --test test.js",
     "lint": "eslint .",
     "docs": "jsdoc -c jsdoc.config.json",
     "docs-all": "jsdoc --private -c jsdoc.config.json"
@@ -22,10 +30,12 @@
     "url": "https://github.com/tobydeieso/binarydata/issues"
   },
   "engines": {
-    "node": ">=12.0.0"
+    "node": ">=22"
   },
   "devDependencies": {
-    "eslint": "^8.31.0",
-    "jsdoc": "^4.0.0"
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.0.0",
+    "jsdoc": "^4.0.5"
   }
 }

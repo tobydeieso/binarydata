@@ -1,0 +1,33 @@
+set decimal 8-bit                          19.70M ops/s       51 ns/op  ±10.8%
+set decimal 16-bit                         14.26M ops/s       70 ns/op  ±14.8%
+set decimal 32-bit                          5.84M ops/s      171 ns/op  ±8.6%
+set hexString 8-bit                         3.56M ops/s      281 ns/op  ±9.8%
+set hexString 32-bit                       946.8k ops/s     1056 ns/op  ±9.0%
+set binaryString 8-bit                      4.30M ops/s      233 ns/op  ±7.6%
+set binaryString 32-bit                     1.21M ops/s      823 ns/op  ±2.4%
+set binaryArray 8-bit                      17.97M ops/s       56 ns/op  ±1.5%
+set binaryArray 32-bit                      7.45M ops/s      134 ns/op  ±2.8%
+set() reuse instance, decimal 16-bit       13.35M ops/s       75 ns/op  ±1.1%
+set decimal 8-bit, precision 16             2.92M ops/s      343 ns/op  ±0.5%
+set decimal 8-bit, precision 32             1.61M ops/s      620 ns/op  ±1.1%
+set hexString 8-bit, precision 32           1.17M ops/s      856 ns/op  ±5.2%
+get() 32-bit                                3.19M ops/s      314 ns/op  ±3.4%
+getArray() 32-bit                          58.31M ops/s       17 ns/op  ±0.8%
+getHex() 8-bit                              4.33M ops/s      231 ns/op  ±2.1%
+getHex() 16-bit                             1.87M ops/s      536 ns/op  ±2.2%
+getHex() 32-bit                            917.9k ops/s     1089 ns/op  ±4.0%
+getDecimal() 8-bit                          7.70M ops/s      130 ns/op  ±3.7%
+getDecimal() 16-bit                         2.06M ops/s      486 ns/op  ±1.2%
+getDecimal() 32-bit                        989.6k ops/s     1010 ns/op  ±6.3%
+and decimal 16-bit                          1.34M ops/s      746 ns/op  ±7.2%
+or decimal 16-bit                           1.32M ops/s      756 ns/op  ±1.1%
+xor decimal 16-bit                          1.26M ops/s      794 ns/op  ±3.3%
+and binaryString 16-bit                    638.3k ops/s     1567 ns/op  ±2.9%
+xor binaryArray 16-bit                     796.1k ops/s     1256 ns/op  ±1.9%
+not 16-bit                                  3.10M ops/s      323 ns/op  ±1.4%
+(baseline) set decimal 16-bit only         14.58M ops/s       69 ns/op  ±1.1%
+leftShift(4)+rightShift(4) 16-bit           2.11M ops/s      474 ns/op  ±1.6%
+leftShift(1)+rightShift(1) 32-bit           1.21M ops/s      824 ns/op  ±1.9%
+leftShift(16)+rightShift(16) 32-bit         1.28M ops/s      779 ns/op  ±1.6%
+
+Node v22.23.5, linux-x64, 9 samples x 200 ms, median shown

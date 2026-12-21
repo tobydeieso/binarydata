@@ -1,0 +1,194 @@
+{
+  "node": "v22.23.5",
+  "platform": "linux-x64",
+  "sampleMs": 200,
+  "samples": 9,
+  "results": [
+    {
+      "name": "set decimal 8-bit",
+      "opsPerSec": 49635537,
+      "nsPerOp": 20.1,
+      "spreadPct": 19.2
+    },
+    {
+      "name": "set decimal 16-bit",
+      "opsPerSec": 51519930,
+      "nsPerOp": 19.4,
+      "spreadPct": 3.2
+    },
+    {
+      "name": "set decimal 32-bit",
+      "opsPerSec": 35768657,
+      "nsPerOp": 28,
+      "spreadPct": 10.9
+    },
+    {
+      "name": "set hexString 8-bit",
+      "opsPerSec": 10843357,
+      "nsPerOp": 92.2,
+      "spreadPct": 58.5
+    },
+    {
+      "name": "set hexString 32-bit",
+      "opsPerSec": 6128782,
+      "nsPerOp": 163.2,
+      "spreadPct": 81.2
+    },
+    {
+      "name": "set binaryString 8-bit",
+      "opsPerSec": 8740341,
+      "nsPerOp": 114.4,
+      "spreadPct": 47.5
+    },
+    {
+      "name": "set binaryString 32-bit",
+      "opsPerSec": 9903720,
+      "nsPerOp": 101,
+      "spreadPct": 59.4
+    },
+    {
+      "name": "set binaryArray 8-bit",
+      "opsPerSec": 22103672,
+      "nsPerOp": 45.2,
+      "spreadPct": 10
+    },
+    {
+      "name": "set binaryArray 32-bit",
+      "opsPerSec": 11325882,
+      "nsPerOp": 88.3,
+      "spreadPct": 8.6
+    },
+    {
+      "name": "set() reuse instance, decimal 16-bit",
+      "opsPerSec": 95140558,
+      "nsPerOp": 10.5,
+      "spreadPct": 46.7
+    },
+    {
+      "name": "set decimal 8-bit, precision 16",
+      "opsPerSec": 53464345,
+      "nsPerOp": 18.7,
+      "spreadPct": 38.6
+    },
+    {
+      "name": "set decimal 8-bit, precision 32",
+      "opsPerSec": 38368598,
+      "nsPerOp": 26.1,
+      "spreadPct": 4.1
+    },
+    {
+      "name": "set hexString 8-bit, precision 32",
+      "opsPerSec": 8846766,
+      "nsPerOp": 113,
+      "spreadPct": 71.2
+    },
+    {
+      "name": "getString() 32-bit",
+      "opsPerSec": 37020036,
+      "nsPerOp": 27,
+      "spreadPct": 45.2
+    },
+    {
+      "name": "getArray() 32-bit",
+      "opsPerSec": 18738064,
+      "nsPerOp": 53.4,
+      "spreadPct": 51
+    },
+    {
+      "name": "getHex() 8-bit",
+      "opsPerSec": 49225205,
+      "nsPerOp": 20.3,
+      "spreadPct": 44.1
+    },
+    {
+      "name": "getHex() 16-bit",
+      "opsPerSec": 41266038,
+      "nsPerOp": 24.2,
+      "spreadPct": 18.2
+    },
+    {
+      "name": "getHex() 32-bit",
+      "opsPerSec": 23630663,
+      "nsPerOp": 42.3,
+      "spreadPct": 12.9
+    },
+    {
+      "name": "getDecimal() 8-bit",
+      "opsPerSec": 225065922,
+      "nsPerOp": 4.4,
+      "spreadPct": 65.9
+    },
+    {
+      "name": "getDecimal() 16-bit",
+      "opsPerSec": 206825547,
+      "nsPerOp": 4.8,
+      "spreadPct": 76.7
+    },
+    {
+      "name": "getDecimal() 32-bit",
+      "opsPerSec": 91588061,
+      "nsPerOp": 10.9,
+      "spreadPct": 46.5
+    },
+    {
+      "name": "and decimal 16-bit",
+      "opsPerSec": 23414505,
+      "nsPerOp": 42.7,
+      "spreadPct": 43.7
+    },
+    {
+      "name": "or decimal 16-bit",
+      "opsPerSec": 22604992,
+      "nsPerOp": 44.2,
+      "spreadPct": 35.9
+    },
+    {
+      "name": "xor decimal 16-bit",
+      "opsPerSec": 18904498,
+      "nsPerOp": 52.9,
+      "spreadPct": 60.9
+    },
+    {
+      "name": "and binaryString 16-bit",
+      "opsPerSec": 9005725,
+      "nsPerOp": 111,
+      "spreadPct": 35.8
+    },
+    {
+      "name": "xor binaryArray 16-bit",
+      "opsPerSec": 14837962,
+      "nsPerOp": 67.4,
+      "spreadPct": 3.2
+    },
+    {
+      "name": "not 16-bit",
+      "opsPerSec": 23209332,
+      "nsPerOp": 43.1,
+      "spreadPct": 5.7
+    },
+    {
+      "name": "(baseline) set decimal 16-bit only",
+      "opsPerSec": 96920733,
+      "nsPerOp": 10.3,
+      "spreadPct": 10.9
+    },
+    {
+      "name": "leftShift(4)+rightShift(4) 16-bit",
+      "opsPerSec": 24669220,
+      "nsPerOp": 40.5,
+      "spreadPct": 41.2
+    },
+    {
+      "name": "leftShift(1)+rightShift(1) 32-bit",
+      "opsPerSec": 13223925,
+      "nsPerOp": 75.6,
+      "spreadPct": 29
+    },
+    {
+      "name": "leftShift(16)+rightShift(16) 32-bit",
+      "opsPerSec": 19041164,
+      "nsPerOp": 52.5,
+      "spreadPct": 35
+    }
+  ]
+}
